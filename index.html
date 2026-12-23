@@ -1,0 +1,214 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TURBO X</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#081321;color:white;font-family:Arial;text-align:center}
+header{padding:14px;background:#12243b;display:flex;justify-content:space-between;align-items:center}
+h1{color:#ffd43b;letter-spacing:4px;margin:0}
+button{padding:12px 17px;margin:5px;border:0;border-radius:9px;background:#ffd43b;font-weight:bold;cursor:pointer}
+#stats{padding:12px;display:flex;justify-content:center;gap:20px;flex-wrap:wrap}
+canvas{display:block;width:100%;max-width:900px;margin:auto;background:#315b3c}
+.panel{padding:12px;margin:10px auto;max-width:650px;background:#14243b;border-radius:12px}
+#garage{display:none}
+#controls{display:flex;justify-content:center;gap:12px;padding:10px}
+.control{width:65px;height:58px;background:#344c6b;color:white;font-size:23px;touch-action:none}
+.small{font-size:13px;color:#bdc9d9}
+</style>
+</head>
+<body>
+<header><h1>TURBO X</h1><button onclick="garage()">GARAGE</button></header>
+<div id="stats">
+<span>🪙 <b id="coins">0</b></span>
+<span>🏆 <b id="best">0</b></span>
+<span>⚡ <b id="speed">0</b></span>
+</div>
+<canvas id="game" width="900" height="550"></canvas>
+<div id="menu" class="panel">
+<h2>🏔️ MOUNTAIN ROAD</h2>
+<p>Race, avoid traffic and collect coins!</p>
+<button onclick="start()">START RACE</button>
+<p class="small">PC: Arrow keys or WASD · Mobile: Touch controls</p>
+</div>
+<div id="garage" class="panel">
+<h2>🚘 TURBO X GARAGE</h2>
+<p>🔵 Blue Mountain Racer</p>
+<p>Engine: <b id="engine">1</b> · Handling: <b id="handling">1</b></p>
+<button onclick="upgrade('engine')">Upgrade Engine · 50 coins</button>
+<button onclick="upgrade('handling')">Upgrade Handling · 50 coins</button>
+<button onclick="back()">BACK</button>
+</div>
+<div id="controls">
+<button class="control" id="left">◀</button>
+<button class="control" id="brake">▼</button>
+<button class="control" id="gas">▲</button>
+<button class="control" id="right">▶</button>
+</div>
+<p id="message">Ready to race?</p>
+<script>
+const c=document.getElementById("game"),ctx=c.getContext("2d");
+const W=900,H=550;
+let data={coins:0,best:0,engine:1,handling:1};
+try{data={...data,...JSON.parse(localStorage.getItem("turbox"))}}catch(e){}
+let {coins,best,engine,handling}=data;
+let running=false,score=0,velocity=0,offset=0,roadMove=0;
+let traffic=[],pickups=[],keys={},touch={};
+let last=0,spawn=0,coinSpawn=0;
+
+function save(){
+ try{localStorage.setItem("turbox",JSON.stringify({coins,best,engine,handling}))}catch(e){}
+ update();
+}
+function update(){
+ document.getElementById("coins").textContent=coins;
+ document.getElementById("best").textContent=best;
+ document.getElementById("speed").textContent=Math.round(velocity*20);
+ document.getElementById("engine").textContent=engine;
+ document.getElementById("handling").textContent=handling;
+}
+function say(s){document.getElementById("message").textContent=s}
+function garage(){
+ running=false;
+ document.getElementById("menu").style.display="none";
+ document.getElementById("garage").style.display="block";
+}
+function back(){
+ document.getElementById("garage").style.display="none";
+ document.getElementById("menu").style.display="block";
+ draw();
+}
+function upgrade(type){
+ if(coins<50){say("You need 50 coins!");return}
+ coins-=50;
+ if(type==="engine")engine++;
+ else handling++;
+ save();say("Upgrade purchased!");
+}
+function center(y){
+ return 450+Math.sin(y*.006+roadMove)*95+Math.sin(y*.012+roadMove*.7)*30;
+}
+function car(x,y,color,scale=1){
+ ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
+ ctx.fillStyle="#10151b";
+ ctx.fillRect(-30,15,13,30);ctx.fillRect(17,15,13,30);
+ ctx.fillStyle=color;
+ ctx.beginPath();
+ ctx.moveTo(-32,42);ctx.lineTo(-26,-18);ctx.lineTo(-15,-35);
+ ctx.lineTo(15,-35);ctx.lineTo(26,-18);ctx.lineTo(32,42);
+ ctx.closePath();ctx.fill();
+ ctx.fillStyle="#aeeaff";
+ ctx.fillRect(-17,-27,34,13);
+ ctx.fillStyle="#fff5bd";
+ ctx.fillRect(-24,28,10,5);ctx.fillRect(14,28,10,5);
+ ctx.restore();
+}
+function background(){
+ let g=ctx.createLinearGradient(0,0,0,300);
+ g.addColorStop(0,"#68b8e5");g.addColorStop(1,"#d7e8dc");
+ ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ for(let i=0;i<9;i++){
+  let x=i*120-20;
+  ctx.fillStyle=i%2?"#527e5c":"#6b956b";
+  ctx.beginPath();ctx.moveTo(x,300);ctx.lineTo(x+65,90+i%3*30);
+  ctx.lineTo(x+145,300);ctx.fill();
+ }
+ ctx.fillStyle="#315b3c";ctx.fillRect(0,300,W,250);
+}
+function draw(){
+ background();
+ for(let y=0;y<H;y+=4){
+  let m=center(y),w=180+(y/H)*330;
+  ctx.fillStyle="#646c73";ctx.fillRect(m-w/2,y,w,5);
+  ctx.fillStyle="#f5f0d0";
+  ctx.fillRect(m-w/2-7,y,7,5);ctx.fillRect(m+w/2,y,7,5);
+  if(Math.floor((y+roadMove*90)/45)%2===0){
+   ctx.fillStyle="#f5df93";ctx.fillRect(m-3,y,6,20);
+  }
+ }
+ traffic.forEach(t=>car(t.x,t.y,t.color,.7));
+ pickups.forEach(p=>{
+  ctx.fillStyle="#ffd43b";ctx.beginPath();ctx.arc(p.x,p.y,13,0,7);ctx.fill();
+  ctx.fillStyle="#815000";ctx.font="bold 16px Arial";ctx.fillText("$",p.x-5,p.y+6);
+ });
+ car(center(455)+offset,455,"#087de0",1.05);
+ ctx.fillStyle="white";ctx.font="bold 23px Arial";
+ ctx.fillText("DISTANCE: "+Math.floor(score),20,35);
+}
+function start(){
+ document.getElementById("menu").style.display="none";
+ document.getElementById("garage").style.display="none";
+ running=true;score=0;velocity=2;offset=0;
+ traffic=[];pickups=[];spawn=0;coinSpawn=0;
+ last=performance.now();say("Race started!");
+ requestAnimationFrame(loop);
+}
+function crash(){
+ running=false;velocity=0;
+ best=Math.max(best,Math.floor(score));save();
+ document.getElementById("menu").style.display="block";
+ say("💥 CRASH! Distance: "+Math.floor(score)+" · Press START RACE");
+}
+function loop(now){
+ if(!running)return;
+ let dt=Math.min((now-last)/16.67,2);last=now;
+ let left=keys.ArrowLeft||keys.a||touch.left;
+ let right=keys.ArrowRight||keys.d||touch.right;
+ let gas=keys.ArrowUp||keys.w||touch.gas;
+ let brake=keys.ArrowDown||keys.s||touch.brake;
+ let max=7+(engine-1)*.5;
+ velocity=gas?Math.min(max,velocity+.09*engine*dt):Math.max(2,velocity-.025*dt);
+ if(brake)velocity=Math.max(0,velocity-.16*dt);
+ let steer=3+(handling-1)*.4;
+ if(left)offset-=steer*dt;
+ if(right)offset+=steer*dt;
+ score+=velocity*.08*dt;roadMove+=velocity*.025*dt;
+ spawn+=dt;coinSpawn+=dt;
+ if(spawn>Math.max(28,75-velocity*4)){
+  let lane=(Math.floor(Math.random()*3)-1)*105;
+  traffic.push({x:center(0)+lane,y:-60,color:["#e94b4b","#eee","#f4c542"][Math.floor(Math.random()*3)]});
+  spawn=0;
+ }
+ if(coinSpawn>80){
+  let lane=(Math.floor(Math.random()*3)-1)*105;
+  pickups.push({x:center(0)+lane,y:-20});coinSpawn=0;
+ }
+ for(let t of traffic){
+  t.y+=(velocity+2)*dt;
+  if(t.y>405&&t.y<505&&Math.abs(t.x-(center(455)+offset))<48){crash();return}
+ }
+ traffic=traffic.filter(t=>t.y<620);
+ for(let p of pickups){
+  p.y+=(velocity+2)*dt;
+  if(p.y>405&&p.y<500&&Math.abs(p.x-(center(455)+offset))<43){
+   coins+=5;p.y=700;save();say("+5 coins!");
+  }
+ }
+ pickups=pickups.filter(p=>p.y<600);
+ let half=(180+(455/H)*330)/2;
+ let roadCenter=center(455);
+ if(center(455)+offset<roadCenter-half+28||
+    center(455)+offset>roadCenter+half-28){crash();return}
+ best=Math.max(best,Math.floor(score));
+ update();draw();
+ if(running)requestAnimationFrame(loop);
+}
+window.addEventListener("keydown",e=>{
+ keys[e.key]=true;
+ if(e.key.startsWith("Arrow"))e.preventDefault();
+});
+window.addEventListener("keyup",e=>keys[e.key]=false);
+function bind(id,name){
+ let el=document.getElementById(id);
+ el.addEventListener("pointerdown",e=>{e.preventDefault();touch[name]=true;});
+ ["pointerup","pointerleave","pointercancel"].forEach(ev=>
+ el.addEventListener(ev,e=>{touch[name]=false;}));
+}
+bind("left","left");bind("right","right");bind("gas","gas");bind("brake","brake");
+update();draw();
+</script>
+</body>
+</html>
